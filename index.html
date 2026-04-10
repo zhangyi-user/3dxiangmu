@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Three.js 3D 动态粒子星系</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            overflow: hidden;
+            background-color: #000;
+            font-family: Arial, sans-serif;
+        }
+        
+        #canvas-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        
+        #info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #fff;
+            background-color: rgba(0, 0, 0, 0.7);
+            padding: 10px 15px;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        
+        #particle-info {
+            position: absolute;
+            display: none;
+            background-color: rgba(0, 0, 0, 0.8);
+            color: #fff;
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            pointer-events: none;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container">
+        <div id="info">
+            <p>操作提示：</p>
+            <p>• 鼠标拖拽：旋转视角</p>
+            <p>• 滚轮：缩放</p>
+            <p>• 鼠标悬停：查看粒子信息</p>
+            <p id="particle-count">粒子总数：0</p>
+        </div>
+        <div id="particle-info"></div>
+    </div>
+    
+    <!-- 引入 Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    
+    <script>
+        // 全局变量
+        let scene, camera, renderer, particles, raycaster, mouse, particleInfo, particleCountElement;
+        let isDragging = false;
+        let previousMousePosition = { x: 0, y: 0 };
+        let hoveredParticle = null;
+        
+        // 初始化函数
+        function init() {
+            // 创建场景
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000000);
+            
+            // 创建透视相机
+            camera = new THREE.PerspectiveCamera(
+                75, // 视角
+                window.innerWidth / window.innerHeight, // 宽高比
+                0.1, // 近裁剪面
+                1000 // 远裁剪面
+            );
+            camera.position.z = 50;
+            
+            // 创建渲染器
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+            
+            // 获取 DOM 元素
+            particleInfo = document.getElementById('particle-info');
+            particleCountElement = document.getElementById('particle-count');
+            
+            // 初始化射线投射器和鼠标向量
+            raycaster = new THREE.Raycaster();
+            mouse = new THREE.Vector2();
+            
+            // 添加光照
+            addLighting();
+            
+            // 创建粒子系统
+            createParticles();
+            
+            // 添加事件监听器
+            addEventListeners();
+            
+            // 开始动画循环
+            animate();
+        }
+        
+        // 添加光照
+        function addLighting() {
+            // 环境光
+            const ambientLight = new THREE.AmbientLight(0x404040, 0.6);
+            scene.add(ambientLight);
+            
+            // 点光源
+            const pointLight = new THREE.PointLight(0xffffff, 1, 100);
+            pointLight.position.set(0, 0, 0);
+            scene.add(pointLight);
+        }
+        
+        // 创建粒子系统
+        function createParticles() {
+            const particleCount = 3000;
+            const positions = [];
+            const colors = [];
+            const sizes = [];
+            
+            // 生成粒子
+            for (let i = 0; i < particleCount; i++) {
+                // 生成螺旋星系形态的粒子位置
+                const radius = Math.random() * 40;
+                const angle = Math.random() * Math.PI * 2;
+                const spiralFactor = radius * 0.1;
+                
+                const x = Math.cos(angle + spiralFactor) * radius;
+                const y = (Math.random() - 0.5) * 10;
+                const z = Math.sin(angle + spiralFactor) * radius;
+                
+                positions.push(x, y, z);
+                
+                // 根据距离中心的远近设置颜色（内橙外蓝）
+                const distance = Math.sqrt(x * x + y * y + z * z);
+                const colorRatio = distance / 40;
+                
+                if (colorRatio < 0.5) {
+                    // 内部：橙色渐变
+                    const r = 1;
+                    const g = colorRatio * 2;
+                    const b = 0;
+                    colors.push(r, g, b);
+                } else {
+                    // 外部：蓝色渐变
+                    const r = 0;
+                    const g = (1 - colorRatio) * 2;
+                    const b = 1;
+                    colors.push(r, g, b);
+                }
+                
+                // 设置粒子大小
+                sizes.push(Math.random() * 0.5 + 0.2);
+            }
+            
+            // 创建几何体
+            const geometry = new THREE.BufferGeometry();
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+            geometry.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1));
+            
+            // 创建材质
+            const material = new THREE.PointsMaterial({
+                size: 0.5,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.8,
+                sizeAttenuation: true
+            });
+            
+            // 创建粒子系统
+            particles = new THREE.Points(geometry, material);
+            scene.add(particles);
+            
+            // 更新粒子总数显示
+            particleCountElement.textContent = `粒子总数：${particleCount}`;
+        }
+        
+        // 添加事件监听器
+        function addEventListeners() {
+            // 窗口大小调整
+            window.addEventListener('resize', onWindowResize);
+            
+            // 鼠标事件
+            window.addEventListener('mousedown', onMouseDown);
+            window.addEventListener('mousemove', onMouseMove);
+            window.addEventListener('mouseup', onMouseUp);
+            window.addEventListener('wheel', onWheel);
+        }
+        
+        // 窗口大小调整
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        
+        // 鼠标按下
+        function onMouseDown(event) {
+            isDragging = true;
+            previousMousePosition = {
+                x: event.clientX,
+                y: event.clientY
+            };
+        }
+        
+        // 鼠标移动
+        function onMouseMove(event) {
+            // 计算鼠标位置
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+            
+            // 处理拖拽旋转
+            if (isDragging) {
+                const deltaMove = {
+                    x: event.clientX - previousMousePosition.x,
+                    y: event.clientY - previousMousePosition.y
+                };
+                
+                // 旋转粒子系统
+                particles.rotation.y += deltaMove.x * 0.01;
+                particles.rotation.x += deltaMove.y * 0.01;
+                
+                previousMousePosition = {
+                    x: event.clientX,
+                    y: event.clientY
+                };
+            }
+            
+            // 检测粒子悬停
+            detectParticleHover(event);
+        }
+        
+        // 鼠标释放
+        function onMouseUp() {
+            isDragging = false;
+        }
+        
+        // 鼠标滚轮缩放
+        function onWheel(event) {
+            // 根据滚轮方向调整相机位置
+            camera.position.z -= event.deltaY * 0.01;
+            // 限制相机距离
+            camera.position.z = Math.max(10, Math.min(100, camera.position.z));
+        }
+        
+        // 检测粒子悬停
+        function detectParticleHover(event) {
+            // 更新射线投射器
+            raycaster.setFromCamera(mouse, camera);
+            
+            // 计算与粒子的交点
+            const intersects = raycaster.intersectObject(particles);
+            
+            // 重置之前悬停的粒子
+            if (hoveredParticle !== null) {
+                const sizes = particles.geometry.attributes.size.array;
+                sizes[hoveredParticle] = hoveredParticle.originalSize;
+                particles.geometry.attributes.size.needsUpdate = true;
+                hoveredParticle = null;
+                particleInfo.style.display = 'none';
+            }
+            
+            // 处理新的悬停粒子
+            if (intersects.length > 0) {
+                const index = intersects[0].index;
+                hoveredParticle = index;
+                
+                // 保存原始大小
+                const sizes = particles.geometry.attributes.size.array;
+                hoveredParticle.originalSize = sizes[index];
+                
+                // 放大粒子
+                sizes[index] = 2;
+                particles.geometry.attributes.size.needsUpdate = true;
+                
+                // 显示粒子信息
+                const position = intersects[0].point;
+                const screenPosition = toScreenPosition(position);
+                particleInfo.style.left = `${screenPosition.x + 10}px`;
+                particleInfo.style.top = `${screenPosition.y - 30}px`;
+                particleInfo.style.display = 'block';
+                particleInfo.textContent = `粒子 ID: ${index}\n位置: (${position.x.toFixed(2)}, ${position.y.toFixed(2)}, ${position.z.toFixed(2)})`;
+            }
+        }
+        
+        // 将 3D 位置转换为屏幕坐标
+        function toScreenPosition(position) {
+            const vector = position.clone();
+            vector.project(camera);
+            
+            const x = (vector.x + 1) / 2 * window.innerWidth;
+            const y = -(vector.y - 1) / 2 * window.innerHeight;
+            
+            return { x, y };
+        }
+        
+        // 动画循环
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            // 星系缓慢自转
+            particles.rotation.y += 0.001;
+            
+            // 渲染场景
+            renderer.render(scene, camera);
+        }
+        
+        // 初始化
+        init();
+    </script>
+</body>
+</html>
