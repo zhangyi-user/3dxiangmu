@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 动态粒子星系</title>
+    <style>
+        /* 全局样式重置 */
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        /* 页面主体样式 */
+        body {
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        /* 3D 画布容器 */
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: fixed;
+            top: 0;
+            left: 0;
+        }
+
+        /* UI 信息面板 */
+        .ui-panel {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            color: #fff;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 15px 20px;
+            border-radius: 10px;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            z-index: 100;
+            user-select: none;
+        }
+
+        .ui-panel h1 {
+            font-size: 18px;
+            margin-bottom: 10px;
+            color: #ffd700;
+            text-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
+        }
+
+        .ui-panel p {
+            font-size: 13px;
+            line-height: 1.6;
+            color: #ccc;
+        }
+
+        .ui-panel .particle-count {
+            color: #00ffff;
+            font-weight: bold;
+        }
+
+        /* 粒子信息标签 */
+        #particle-tooltip {
+            position: fixed;
+            background: rgba(0, 0, 0, 0.85);
+            color: #fff;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: 12px;
+            pointer-events: none;
+            display: none;
+            z-index: 200;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(5px);
+        }
+
+        #particle-tooltip .tooltip-title {
+            color: #ffd700;
+            font-weight: bold;
+            margin-bottom: 5px;
+            font-size: 13px;
+        }
+
+        #particle-tooltip .tooltip-info {
+            color: #aaa;
+            line-height: 1.5;
+        }
+
+        /* 加载提示 */
+        #loading {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #fff;
+            font-size: 20px;
+            z-index: 300;
+        }
+    </style>
+</head>
+<body>
+    <!-- 3D 画布容器 -->
+    <div id="canvas-container"></div>
+
+    <!-- UI 信息面板 -->
+    <div class="ui-panel">
+        <h1>🌌 3D 粒子星系</h1>
+        <p>粒子总数: <span class="particle-count" id="particle-count">0</span></p>
+        <p>🖱️ 左键拖拽: 旋转视角</p>
+        <p>🖱️ 滚轮: 缩放</p>
+        <p>🖱️ 悬浮: 查看粒子信息</p>
+    </div>
+
+    <!-- 粒子信息标签 -->
+    <div id="particle-tooltip">
+        <div class="tooltip-title">粒子信息</div>
+        <div class="tooltip-info" id="tooltip-content"></div>
+    </div>
+
+    <!-- 加载提示 -->
+    <div id="loading">正在生成星系...</div>
+
+    <!-- Three.js CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        // ============================================
+        // 3D 动态粒子星系 - 主程序
+        // ============================================
+
+        // 全局变量
+        let scene, camera, renderer;
+        let particles, particleSystem;
+        let raycaster, mouse;
+        let hoveredParticle = null;
+        let originalColor = new THREE.Color();
+        let originalSize = 1;
+        let galaxyRotationSpeed = 0.0005;
+        let isDragging = false;
+        let previousMousePosition = { x: 0, y: 0 };
+        let cameraAngle = { theta: 0, phi: Math.PI / 3 };
+        let cameraRadius = 800;
+
+        // 星系配置参数
+        const GALAXY_CONFIG = {
+            particleCount: 3500,        // 粒子数量
+            galaxyRadius: 400,          // 星系半径
+            spiralArms: 4,              // 螺旋臂数量
+            spiralTightness: 3,         // 螺旋紧密程度
+            armSpread: 0.3,             // 臂展宽度
+            coreSize: 50,               // 核心大小
+            minParticleSize: 2,         // 最小粒子大小
+            maxParticleSize: 6,         // 最大粒子大小
+            innerColor: new THREE.Color(0xff6600),  // 内部颜色（橙色）
+            outerColor: new THREE.Color(0x0066ff)   // 外部颜色（蓝色）
+        };
+
+        // 粒子数据数组
+        let particleData = [];
+
+        /**
+         * 初始化场景
+         */
+        function init() {
+            // 创建场景
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050510);
+            scene.fog = new THREE.FogExp2(0x050510, 0.001);
+
+            // 创建透视相机
+            camera = new THREE.PerspectiveCamera(
+                60,
+                window.innerWidth / window.innerHeight,
+                1,
+                3000
+            );
+            updateCameraPosition();
+
+            // 创建抗锯齿渲染器
+            renderer = new THREE.WebGLRenderer({ 
+                antialias: true,
+                alpha: true 
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // 添加光照
+            setupLighting();
+
+            // 创建星系粒子
+            createGalaxy();
+
+            // 初始化射线检测
+            raycaster = new THREE.Raycaster();
+            raycaster.params.Points.threshold = 10;
+            mouse = new THREE.Vector2();
+
+            // 绑定事件
+            bindEvents();
+
+            // 更新粒子数量显示
+            document.getElementById('particle-count').textContent = GALAXY_CONFIG.particleCount;
+            document.getElementById('loading').style.display = 'none';
+
+            // 开始动画循环
+            animate();
+        }
+
+        /**
+         * 设置场景光照
+         */
+        function setupLighting() {
+            // 环境光 - 提供基础照明
+            const ambientLight = new THREE.AmbientLight(0x404040, 0.5);
+            scene.add(ambientLight);
+
+            // 中心点光源 - 模拟星系核心发光
+            const coreLight = new THREE.PointLight(0xffaa00, 2, 1000);
+            coreLight.position.set(0, 0, 0);
+            scene.add(coreLight);
+
+            // 辅助点光源 - 增加层次感
+            const auxLight = new THREE.PointLight(0x4444ff, 0.5, 1500);
+            auxLight.position.set(500, 300, 500);
+            scene.add(auxLight);
+        }
+
+        /**
+         * 创建螺旋星系
+         */
+        function createGalaxy() {
+            const geometry = new THREE.BufferGeometry();
+            const positions = [];
+            const colors = [];
+            const sizes = [];
+
+            particleData = [];
+
+            // 生成螺旋星系粒子
+            for (let i = 0; i < GALAXY_CONFIG.particleCount; i++) {
+                // 计算粒子在星系中的位置
+                const particle = generateParticlePosition(i);
+                
+                positions.push(particle.x, particle.y, particle.z);
+
+                // 根据距离计算颜色渐变
+                const distanceRatio = particle.distance / GALAXY_CONFIG.galaxyRadius;
+                const color = new THREE.Color().lerpColors(
+                    GALAXY_CONFIG.innerColor,
+                    GALAXY_CONFIG.outerColor,
+                    Math.min(distanceRatio, 1)
+                );
+                colors.push(color.r, color.g, color.b);
+
+                // 随机大小
+                const size = THREE.MathUtils.lerp(
+                    GALAXY_CONFIG.maxParticleSize,
+                    GALAXY_CONFIG.minParticleSize,
+                    distanceRatio
+                ) * (0.8 + Math.random() * 0.4);
+                sizes.push(size);
+
+                // 保存粒子数据用于交互
+                particleData.push({
+                    index: i,
+                    x: particle.x,
+                    y: particle.y,
+                    z: particle.z,
+                    distance: particle.distance,
+                    angle: particle.angle,
+                    arm: particle.arm,
+                    size: size,
+                    originalColor: color.clone()
+                });
+            }
+
+            // 设置几何体属性
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            geometry.setAttribute('customColor', new THREE.Float32BufferAttribute(colors, 3));
+            geometry.setAttribute('size', new THREE.Float32BufferAttribute(sizes, 1));
+
+            // 创建自定义纹理
+            const canvas = document.createElement('canvas');
+            canvas.width = 64;
+            canvas.height = 64;
+            const context = canvas.getContext('2d');
+            
+            // 绘制发光粒子纹理
+            const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32);
+            gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            gradient.addColorStop(0.2, 'rgba(255, 255, 255, 0.8)');
+            gradient.addColorStop(0.5, 'rgba(255, 255, 255, 0.3)');
+            gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            
+            context.fillStyle = gradient;
+            context.fillRect(0, 0, 64, 64);
+            
+            const texture = new THREE.CanvasTexture(canvas);
+
+            // 创建粒子材质 - 使用 ShaderMaterial 支持每个粒子不同大小
+            const material = new THREE.ShaderMaterial({
+                uniforms: {
+                    pointTexture: { value: texture }
+                },
+                vertexShader: `
+                    attribute float size;
+                    attribute vec3 customColor;
+                    varying vec3 vColor;
+                    void main() {
+                        vColor = customColor;
+                        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                        gl_PointSize = size * (300.0 / -mvPosition.z);
+                        gl_Position = projectionMatrix * mvPosition;
+                    }
+                `,
+                fragmentShader: `
+                    uniform sampler2D pointTexture;
+                    varying vec3 vColor;
+                    void main() {
+                        gl_FragColor = vec4(vColor, 1.0) * texture2D(pointTexture, gl_PointCoord);
+                    }
+                `,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                transparent: true
+            });
+
+            // 创建粒子系统
+            particleSystem = new THREE.Points(geometry, material);
+            scene.add(particleSystem);
+        }
+
+        /**
+         * 生成粒子位置
+         * @param {number} index - 粒子索引
+         * @returns {Object} 粒子位置信息
+         */
+        function generateParticlePosition(index) {
+            // 确定粒子属于哪个螺旋臂
+            const armIndex = index % GALAXY_CONFIG.spiralArms;
+            const armAngleOffset = (armIndex / GALAXY_CONFIG.spiralArms) * Math.PI * 2;
+
+            let x, y, z, distance, angle;
+
+            // 添加核心区域的随机粒子 (10%概率)
+            if (Math.random() < 0.1) {
+                const coreRadius = GALAXY_CONFIG.coreSize * Math.random();
+                const coreAngle = Math.random() * Math.PI * 2;
+                x = Math.cos(coreAngle) * coreRadius;
+                z = Math.sin(coreAngle) * coreRadius;
+                y = (Math.random() - 0.5) * GALAXY_CONFIG.coreSize * 0.3;
+                distance = Math.sqrt(x * x + z * z);
+                angle = coreAngle;
+            } else {
+                // 随机距离（使用幂函数使更多粒子集中在中心）
+                const randomFactor = Math.pow(Math.random(), 0.7);
+                distance = randomFactor * GALAXY_CONFIG.galaxyRadius;
+
+                // 计算螺旋角度
+                const spiralAngle = distance / GALAXY_CONFIG.galaxyRadius * GALAXY_CONFIG.spiralTightness * Math.PI * 2;
+                angle = armAngleOffset + spiralAngle + (Math.random() - 0.5) * GALAXY_CONFIG.armSpread;
+
+                // 基础位置
+                let baseX = Math.cos(angle) * distance;
+                let baseZ = Math.sin(angle) * distance;
+
+                // 添加随机偏移使星系更自然
+                const spread = GALAXY_CONFIG.armSpread * distance * 0.5;
+                x = baseX + (Math.random() - 0.5) * spread;
+                z = baseZ + (Math.random() - 0.5) * spread;
+                
+                // Y轴偏移形成盘状结构（中心厚，边缘薄）
+                const thickness = GALAXY_CONFIG.coreSize * (1 - distance / GALAXY_CONFIG.galaxyRadius) * 0.5;
+                y = (Math.random() - 0.5) * thickness * 2;
+
+                // 重新计算实际距离（用于颜色渐变）
+                distance = Math.sqrt(x * x + z * z);
+            }
+
+            return {
+                x: x,
+                y: y,
+                z: z,
+                distance: distance,
+                angle: angle,
+                arm: armIndex
+            };
+        }
+
+        /**
+         * 更新相机位置
+         */
+        function updateCameraPosition() {
+            camera.position.x = cameraRadius * Math.sin(cameraAngle.phi) * Math.cos(cameraAngle.theta);
+            camera.position.y = cameraRadius * Math.cos(cameraAngle.phi);
+            camera.position.z = cameraRadius * Math.sin(cameraAngle.phi) * Math.sin(cameraAngle.theta);
+            camera.lookAt(0, 0, 0);
+        }
+
+        /**
+         * 绑定事件处理
+         */
+        function bindEvents() {
+            // 窗口大小改变
+            window.addEventListener('resize', onWindowResize);
+
+            // 鼠标移动（用于射线检测和拖拽）
+            window.addEventListener('mousemove', onMouseMove);
+
+            // 鼠标按下/释放（用于拖拽）
+            window.addEventListener('mousedown', onMouseDown);
+            window.addEventListener('mouseup', onMouseUp);
+
+            // 滚轮缩放
+            window.addEventListener('wheel', onWheel, { passive: false });
+        }
+
+        /**
+         * 窗口大小改变处理
+         */
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        /**
+         * 鼠标移动处理
+         */
+        function onMouseMove(event) {
+            // 更新鼠标位置（归一化）
+            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+
+            // 处理拖拽旋转
+            if (isDragging) {
+                const deltaX = event.clientX - previousMousePosition.x;
+                const deltaY = event.clientY - previousMousePosition.y;
+
+                cameraAngle.theta -= deltaX * 0.01;
+                cameraAngle.phi += deltaY * 0.01;
+
+                // 限制垂直角度
+                cameraAngle.phi = Math.max(0.1, Math.min(Math.PI - 0.1, cameraAngle.phi));
+
+                updateCameraPosition();
+            }
+
+            previousMousePosition = { x: event.clientX, y: event.clientY };
+
+            // 更新提示框位置
+            updateTooltipPosition(event.clientX, event.clientY);
+        }
+
+        /**
+         * 鼠标按下处理
+         */
+        function onMouseDown(event) {
+            if (event.button === 0) { // 左键
+                isDragging = true;
+                previousMousePosition = { x: event.clientX, y: event.clientY };
+            }
+        }
+
+        /**
+         * 鼠标释放处理
+         */
+        function onMouseUp() {
+            isDragging = false;
+        }
+
+        /**
+         * 滚轮缩放处理
+         */
+        function onWheel(event) {
+            event.preventDefault();
+            const zoomSpeed = 0.1;
+            cameraRadius += event.deltaY * zoomSpeed;
+            cameraRadius = Math.max(200, Math.min(1500, cameraRadius));
+            updateCameraPosition();
+        }
+
+        /**
+         * 更新提示框位置
+         */
+        function updateTooltipPosition(x, y) {
+            const tooltip = document.getElementById('particle-tooltip');
+            if (tooltip.style.display === 'block') {
+                tooltip.style.left = (x + 15) + 'px';
+                tooltip.style.top = (y + 15) + 'px';
+            }
+        }
+
+        /**
+         * 显示粒子信息
+         */
+        function showParticleInfo(particle, screenX, screenY) {
+            const tooltip = document.getElementById('particle-tooltip');
+            const content = document.getElementById('tooltip-content');
+
+            content.innerHTML = `
+                粒子编号: #${particle.index}<br>
+                所属旋臂: ${particle.arm + 1}号臂<br>
+                距中心距离: ${particle.distance.toFixed(1)}<br>
+                角度位置: ${(particle.angle * 180 / Math.PI % 360).toFixed(1)}°<br>
+                坐标: (${particle.x.toFixed(1)}, ${particle.y.toFixed(1)}, ${particle.z.toFixed(1)})
+            `;
+
+            tooltip.style.display = 'block';
+            tooltip.style.left = (screenX + 15) + 'px';
+            tooltip.style.top = (screenY + 15) + 'px';
+        }
+
+        /**
+         * 隐藏粒子信息
+         */
+        function hideParticleInfo() {
+            const tooltip = document.getElementById('particle-tooltip');
+            tooltip.style.display = 'none';
+        }
+
+        /**
+         * 高亮粒子
+         */
+        function highlightParticle(index) {
+            const colors = particleSystem.geometry.attributes.customColor.array;
+            const sizes = particleSystem.geometry.attributes.size.array;
+
+            // 恢复之前高亮的粒子
+            if (hoveredParticle !== null && hoveredParticle !== index) {
+                const prevData = particleData[hoveredParticle];
+                colors[hoveredParticle * 3] = prevData.originalColor.r;
+                colors[hoveredParticle * 3 + 1] = prevData.originalColor.g;
+                colors[hoveredParticle * 3 + 2] = prevData.originalColor.b;
+                sizes[hoveredParticle] = prevData.size;
+            }
+
+            // 高亮新粒子（变为亮黄色并放大）
+            if (index !== hoveredParticle) {
+                colors[index * 3] = 1;
+                colors[index * 3 + 1] = 1;
+                colors[index * 3 + 2] = 0.3;
+                sizes[index] = particleData[index].size * 2;
+
+                particleSystem.geometry.attributes.customColor.needsUpdate = true;
+                particleSystem.geometry.attributes.size.needsUpdate = true;
+
+                hoveredParticle = index;
+            }
+        }
+
+        /**
+         * 恢复粒子状态
+         */
+        function restoreParticle() {
+            if (hoveredParticle !== null) {
+                const colors = particleSystem.geometry.attributes.customColor.array;
+                const sizes = particleSystem.geometry.attributes.size.array;
+                const data = particleData[hoveredParticle];
+
+                colors[hoveredParticle * 3] = data.originalColor.r;
+                colors[hoveredParticle * 3 + 1] = data.originalColor.g;
+                colors[hoveredParticle * 3 + 2] = data.originalColor.b;
+                sizes[hoveredParticle] = data.size;
+
+                particleSystem.geometry.attributes.customColor.needsUpdate = true;
+                particleSystem.geometry.attributes.size.needsUpdate = true;
+
+                hoveredParticle = null;
+            }
+        }
+
+        /**
+         * 检测鼠标悬停的粒子
+         */
+        function checkIntersection() {
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObject(particleSystem);
+
+            if (intersects.length > 0) {
+                const intersection = intersects[0];
+                const index = intersection.index;
+
+                if (index !== undefined && index !== hoveredParticle) {
+                    highlightParticle(index);
+                    showParticleInfo(particleData[index], 
+                        (mouse.x + 1) / 2 * window.innerWidth, 
+                        (-mouse.y + 1) / 2 * window.innerHeight
+                    );
+                }
+            } else {
+                if (hoveredParticle !== null) {
+                    restoreParticle();
+                    hideParticleInfo();
+                }
+            }
+        }
+
+        /**
+         * 动画循环
+         */
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // 星系自转
+            if (particleSystem) {
+                particleSystem.rotation.y += galaxyRotationSpeed;
+            }
+
+            // 检测鼠标交互
+            checkIntersection();
+
+            // 渲染场景
+            renderer.render(scene, camera);
+        }
+
+        // 启动应用
+        init();
+    </script>
+</body>
+</html>
