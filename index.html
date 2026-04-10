@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>漂浮的3D彩色魔方矩阵</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+    <script>
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+        
+        const canvas = renderer.domElement;
+        const ctx = canvas.getContext('2d');
+        const gradient = scene.background = new THREE.Color(0x0a0a1a);
+        
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        directionalLight.position.set(5, 10, 7);
+        scene.add(directionalLight);
+        
+        const cubeGroup = new THREE.Group();
+        const colors = [
+            0xff6b6b, 0x4ecdc4, 0x45b7d1, 0x96ceb4, 
+            0xffeaa7, 0xdfe6e9, 0xff7675, 0x74b9ff, 
+            0xa29bfe, 0x00b894, 0xe17055, 0xfdcb6e,
+            0x6c5ce7, 0x00cec9, 0xfdcb6e, 0xe84393,
+            0x0984e3, 0x636e72, 0xb2bec3, 0xd63031,
+            0x00b894, 0xe17055, 0xfdcb6e, 0x6c5ce7,
+            0x00cec9, 0xff7675, 0x74b9ff
+        ];
+        
+        const geometry = new THREE.BoxGeometry(0.8, 0.8, 0.8);
+        let colorIndex = 0;
+        
+        for (let x = -1; x <= 1; x++) {
+            for (let y = -1; y <= 1; y++) {
+                for (let z = -1; z <= 1; z++) {
+                    const material = new THREE.MeshStandardMaterial({
+                        color: colors[colorIndex % colors.length],
+                        metalness: 0.3,
+                        roughness: 0.5
+                    });
+                    
+                    const cube = new THREE.Mesh(geometry, material);
+                    cube.position.set(x * 1.2, y * 1.2, z * 1.2);
+                    cube.userData = {
+                        rotationSpeed: {
+                            x: (Math.random() - 0.5) * 0.02,
+                            y: (Math.random() - 0.5) * 0.02,
+                            z: (Math.random() - 0.5) * 0.02
+                        }
+                    };
+                    
+                    cubeGroup.add(cube);
+                    colorIndex++;
+                }
+            }
+        }
+        
+        scene.add(cubeGroup);
+        camera.position.z = 8;
+        
+        let cameraAngle = 0;
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            cubeGroup.children.forEach(cube => {
+                cube.rotation.x += cube.userData.rotationSpeed.x;
+                cube.rotation.y += cube.userData.rotationSpeed.y;
+                cube.rotation.z += cube.userData.rotationSpeed.z;
+            });
+            
+            cubeGroup.rotation.y += 0.005;
+            
+            cameraAngle += 0.003;
+            camera.position.x = Math.sin(cameraAngle) * 8;
+            camera.position.z = Math.cos(cameraAngle) * 8;
+            camera.lookAt(scene.position);
+            
+            renderer.render(scene, camera);
+        }
+        
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        
+        animate();
+    </script>
+</body>
+</html>
